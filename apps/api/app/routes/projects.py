@@ -18,13 +18,15 @@ def list_projects(db: Session = Depends(get_db)):
 
 @router.post("", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
 def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="Project title cannot be blank.")
+
     project = Project(
-        title=payload.title.strip(),
+        title=title,
         description=payload.description,
         project_type=payload.project_type,
     )
-    if not project.title:
-        raise HTTPException(status_code=422, detail="Project title cannot be blank.")
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -46,7 +48,11 @@ def update_project(project_id: UUID, payload: ProjectUpdate, db: Session = Depen
         raise HTTPException(status_code=404, detail="Project not found.")
 
     changes = payload.model_dump(exclude_unset=True)
-    if "title" in changes and changes["title"] is not None:
+    for field in ("title", "project_type", "status"):
+        if field in changes and changes[field] is None:
+            raise HTTPException(status_code=422, detail=f"{field} cannot be null.")
+
+    if "title" in changes:
         changes["title"] = changes["title"].strip()
         if not changes["title"]:
             raise HTTPException(status_code=422, detail="Project title cannot be blank.")
