@@ -101,6 +101,12 @@ export default function Home() {
   async function loadProjects() {
     setLoading(true);
     setError("");
+    if (!API_BASE) {
+      setProjects([]);
+      setNotice("Your account is connected. Project storage will be enabled when the Studio API is deployed.");
+      setLoading(false);
+      return;
+    }
     try {
       const data = await request<Project[]>("/api/v1/projects");
       setProjects(data);
