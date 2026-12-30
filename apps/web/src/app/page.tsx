@@ -72,13 +72,20 @@ export default function Home() {
   );
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(`${API_BASE}${path}`, {
+    if (!supabase) throw new Error("Supabase Auth is not configured for this preview.");
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error("Your session has expired. Please sign in again.");
+    const response = await fetch(\`\${API_BASE}\${path}\`, {
       ...init,
       credentials: "include",
-      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: \`Bearer \${session.access_token}\`,
+        ...(init?.headers ?? {}),
+      },
     });
     if (!response.ok) {
-      let message = `Request failed (${response.status})`;
+      let message = \`Request failed (\${response.status})\`;
       try {
         const body = await response.json();
         message = body.detail ?? message;
