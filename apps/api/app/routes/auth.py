@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models import User
 from app.schemas import LoginRequest, RegisterRequest, UserRead
@@ -24,7 +25,7 @@ EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 def require_same_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if origin:
-        allowed = {item.strip().rstrip("/") for item in __import__("app.config", fromlist=["settings"]).settings.cors_origins.split(",")}
+        allowed = {item.strip().rstrip("/") for item in settings.cors_origins.split(",")}
         if origin.rstrip("/") not in allowed:
             raise HTTPException(status_code=403, detail="Untrusted request origin.")
 
