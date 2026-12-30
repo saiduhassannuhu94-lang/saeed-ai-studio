@@ -22,7 +22,7 @@ type Project = {
   updated_at: string;
 };
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
 const tools = [
   { name: "AI Video", detail: "Turn a prompt or image into a video", icon: Video, tag: "Coming next" },
@@ -73,6 +73,7 @@ export default function Home() {
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (!supabase) throw new Error("Supabase Auth is not configured for this preview.");
+    if (!API_BASE) throw new Error("The Studio API has not been connected to this preview yet.");
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.access_token) throw new Error("Your session has expired. Please sign in again.");
     const response = await fetch(`${API_BASE}${path}`, {
@@ -117,11 +118,9 @@ export default function Home() {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!active) return;
       if (!session) { setUser(null); setLoading(false); return; }
-      try {
-        const account = await request<User>("/api/v1/auth/me");
-        if (active) { setUser(account); await loadProjects(); }
-      } catch {
-        if (active) { setUser(null); setProjects([]); setLoading(false); }
+      if (active) {
+        setUser({ id: session.user.id, email: session.user.email ?? "", created_at: session.user.created_at });
+        await loadProjects();
       }
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -157,8 +156,11 @@ export default function Home() {
         const { error: signInError } = await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
         if (signInError) throw signInError;
       }
-      const account = await request<User>("/api/v1/auth/me");
-      setUser(account); setAuthPassword(""); await loadProjects();
+      const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+      if (userError || !authUser) throw userError ?? new Error("Could not read the authenticated account.");
+      setUser({ id: authUser.id, email: authUser.email ?? "", created_at: authUser.created_at });
+      setAuthPassword("");
+      await loadProjects();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally { setAuthLoading(false); }
