@@ -13,7 +13,7 @@ from app.models import User
 from app.schemas import UserRead
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
-EMAIL_PATTERN = re.compile(r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 def require_same_origin(request: Request) -> None:
