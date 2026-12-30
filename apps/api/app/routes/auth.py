@@ -1,22 +1,16 @@
 import re
+from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
 from app.models import User
-from app.schemas import LoginRequest, RegisterRequest, UserRead
-from app.security import (
-    SESSION_COOKIE,
-    cookie_options,
-    get_session_user,
-    hash_password,
-    issue_session,
-    revoke_session,
-    verify_password,
-)
+from app.schemas import UserRead
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -30,44 +24,70 @@ def require_same_origin(request: Request) -> None:
             raise HTTPException(status_code=403, detail="Untrusted request origin.")
 
 
-def current_user(
-    request: Request,
-    db: Session = Depends(get_db),
-) -> User:
-    token = request.cookies.get(SESSION_COOKIE)
-    user = get_session_user(db, token)
-    if user is None:
+def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
-    return user
 
+    if not settings.supabase_url or not settings.supabase_publishable_key:
+        raise HTTPException(status_code=503, detail="Supabase Auth is not configured on the API.")
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    require_same_origin(request)
-    email = payload.email.strip().lower()
-    if not EMAIL_PATTERN.fullmatch(email):
-        raise HTTPException(status_code=422, detail="Enter a valid email address.")
-    if len(payload.password) < 12:
-        raise HTTPException(status_code=422, detail="Password must be at least 12 characters.")
-    if db.scalar(select(User.id).where(User.email == email)):
-        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    try:
+        response = httpx.get(
+            f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
+            headers={
+                "apikey": settings.supabase_publishable_key,
+                "Authorization": f"Bearer {token}",
+            },
+            timeout=5.0,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Identity service is temporarily unavailable.") from exc
 
-    user = User(email=email, password_hash=hash_password(payload.password))
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    response.set_cookie(SESSION_COOKIE, issue_session(db, user), **cookie_options())
-    return user
+    if response.status_code != 200:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session is invalid or expired.")
 
+    identity = response.json()
+    try:
+        auth_id = UUID(identity["id"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Identity provider returned an invalid account.")
 
-@router.post("/login", response_model=UserRead)
-def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    require_same_origin(request)
-    email = payload.email.strip().lower()
+    email = (identity.get("email") or "").strip().lower()
+    confirmed = bool(identity.get("email_confirmed_at") or identity.get("confirmed_at"))
+    if not email or not EMAIL_PATTERN.fullmatch(email) or not confirmed:
+        raise HTTPException(status_code=403, detail="Verify your email address before opening the studio.")
+
+    user = db.scalar(select(User).where(User.supabase_auth_id == auth_id))
+    if user:
+        return user
+
+    # Preserve the existing Studio user UUID and project ownership when a
+    # verified Supabase identity matches an existing email address.
     user = db.scalar(select(User).where(User.email == email))
-    if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-    response.set_cookie(SESSION_COOKIE, issue_session(db, user), **cookie_options())
+    if user:
+        if user.supabase_auth_id is not None and user.supabase_auth_id != auth_id:
+            raise HTTPException(status_code=409, detail="This email is linked to a different identity.")
+        user.supabase_auth_id = auth_id
+        user.password_hash = None
+    else:
+        user = User(
+            id=uuid4(),
+            email=email,
+            password_hash=None,
+            supabase_auth_id=auth_id,
+        )
+        db.add(user)
+
+    try:
+        db.commit()
+        db.refresh(user)
+    except IntegrityError:
+        db.rollback()
+        user = db.scalar(select(User).where(User.supabase_auth_id == auth_id))
+        if user is None:
+            raise HTTPException(status_code=409, detail="Could not safely link this account. Contact support.")
     return user
 
 
@@ -77,9 +97,9 @@ def me(user: User = Depends(current_user)):
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+def logout(request: Request, response: Response):
     require_same_origin(request)
-    revoke_session(db, request.cookies.get(SESSION_COOKIE))
-    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, secure=cookie_options()["secure"], samesite=cookie_options()["samesite"])
+    # The browser client revokes the Supabase refresh-token session. This
+    # endpoint remains for backwards-compatible API clients.
     response.status_code = status.HTTP_204_NO_CONTENT
     return response

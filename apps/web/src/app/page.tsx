@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { FormEvent } from "react";
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
+import PublicLanding from "./PublicLanding";
 import {
-  Aperture, AudioLines, Clapperboard, Film, FolderOpen, Image as ImageIcon,
+  Aperture, AudioLines, Clapperboard, Film, FolderOpen, Image as ImageIcon, Chrome,
   LayoutDashboard, Menu, Mic2, Plus, Search, Settings2, Sparkles, WandSparkles,
   X, ArrowUpRight, Clock3, Video, ChevronDown, CheckCircle2, Pencil, Trash2
 } from "lucide-react";
@@ -20,7 +23,7 @@ type Project = {
   updated_at: string;
 };
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
 const tools = [
   { name: "AI Video", detail: "Turn a prompt or image into a video", icon: Video, tag: "Coming next" },
@@ -45,6 +48,7 @@ function friendlyDate(value: string) {
 export default function Home() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [user, setUser] = useState<User | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -58,6 +62,10 @@ export default function Home() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [authNotice, setAuthNotice] = useState("");
+  const supabase = useMemo(() => {
+    try { return createSupabaseBrowserClient(); } catch { return null; }
+  }, []);
 
   const filtered = useMemo(
     () => projects.filter(project => project.title.toLowerCase().includes(query.toLowerCase())),
@@ -65,10 +73,18 @@ export default function Home() {
   );
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    if (!supabase) throw new Error("Supabase Auth is not configured for this preview.");
+    if (!API_BASE) throw new Error("The Studio API has not been connected to this preview yet.");
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error("Your session has expired. Please sign in again.");
     const response = await fetch(`${API_BASE}${path}`, {
       ...init,
       credentials: "include",
-      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+        ...(init?.headers ?? {}),
+      },
     });
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
@@ -85,6 +101,12 @@ export default function Home() {
   async function loadProjects() {
     setLoading(true);
     setError("");
+    if (!API_BASE) {
+      setProjects([]);
+      setNotice("Your account is connected. Project storage will be enabled when the Studio API is deployed.");
+      setLoading(false);
+      return;
+    }
     try {
       const data = await request<Project[]>("/api/v1/projects");
       setProjects(data);
@@ -98,34 +120,73 @@ export default function Home() {
   }
 
   useEffect(() => {
-    request<User>("/api/v1/auth/me")
-      .then(account => { setUser(account); return loadProjects(); })
-      .catch(() => { setUser(null); setLoading(false); });
-  }, []);
+    if (!supabase) { setLoading(false); return; }
+    let active = true;
+    supabase.auth.getSession().then(async ({ data }: { data: { session: Session | null } }) => {
+      const session = data.session;
+      if (!active) return;
+      if (!session) { setUser(null); setLoading(false); return; }
+      if (active) {
+        setUser({ id: session.user.id, email: session.user.email ?? "", created_at: session.user.created_at });
+        await loadProjects();
+      }
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
+      if (!active || event === "INITIAL_SESSION") return;
+      if (!session) {
+        setUser(null); setProjects([]); setLoading(false);
+      } else {
+        setUser({ id: session.user.id, email: session.user.email ?? "", created_at: session.user.created_at });
+        window.setTimeout(() => { if (active) void loadProjects(); }, 0);
+      }
+    });
+    return () => { active = false; subscription.unsubscribe(); };
+  }, [supabase]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (authLoading) return;
-    setAuthLoading(true);
-    setError("");
+    if (!supabase) { setError("Authentication is not configured yet. Please try again later."); return; }
+    setAuthLoading(true); setError(""); setAuthNotice("");
     try {
-      const account = await request<User>(`/api/v1/auth/${authMode}`, {
-        method: "POST",
-        body: JSON.stringify({ email: authEmail, password: authPassword }),
-      });
-      setUser(account);
+      if (authMode === "register") {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: authEmail.trim(), password: authPassword,
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        });
+        if (signUpError) throw signUpError;
+        setAuthPassword("");
+        if (!data.session) {
+          setAuthNotice("Account created. Check your email for the verification link, then return here to sign in.");
+          return;
+        }
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
+        if (signInError) throw signInError;
+      }
+      const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+      if (userError || !authUser) throw userError ?? new Error("Could not read the authenticated account.");
+      setUser({ id: authUser.id, email: authUser.email ?? "", created_at: authUser.created_at });
       setAuthPassword("");
       await loadProjects();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
-    } finally {
-      setAuthLoading(false);
-    }
+    } finally { setAuthLoading(false); }
+  }
+
+  async function signInWithGoogle() {
+    if (!supabase || authLoading) { setError("Supabase Auth is not configured yet."); return; }
+    setAuthLoading(true); setError(""); setAuthNotice("");
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
+    });
+    if (oauthError) { setError(oauthError.message); setAuthLoading(false); }
   }
 
   async function signOut() {
-    try { await request<void>("/api/v1/auth/logout", { method: "POST" }); }
-    finally { setUser(null); setProjects([]); setNotice("Sign in to open your private workspace."); }
+    if (supabase) await supabase.auth.signOut();
+    setUser(null); setProjects([]); setNotice("Sign in to open your private workspace.");
   }
 
   function openCreate() {
@@ -182,20 +243,28 @@ export default function Home() {
     }
   }
 
+  if (!user && !showAuth) {
+    return <PublicLanding onSignIn={() => setShowAuth(true)} />;
+  }
+
   if (!user) {
     return (
       <main className="auth-shell">
         <form className="auth-card" onSubmit={submitAuth}>
+          <button className="auth-back" type="button" onClick={() => { setShowAuth(false); setError(""); }}>← Back to Saeed AI Studio</button>
           <div className="brand auth-brand"><div className="brand-mark"><Aperture size={22}/></div><div><strong>SAEED</strong><span>AI STUDIO</span></div></div>
           <span className="eyebrow">YOUR PRIVATE CREATIVE WORKSPACE</span>
           <h1>{authMode === "register" ? "Create your account." : "Welcome back."}</h1>
           <p>{authMode === "register" ? "Register to save and protect your creative projects." : "Sign in to continue working on your projects."}</p>
           {error && <div className="error-banner" role="alert">{error}</div>}
+          {authNotice && <div className="notice" role="status">{authNotice}</div>}
+          <button className="google-auth-btn" type="button" onClick={() => void signInWithGoogle()} disabled={authLoading || !supabase}><Chrome size={18}/> Continue with Google</button>
+          <div className="auth-divider"><span>OR CONTINUE WITH EMAIL</span></div>
           <label>Email address<input type="email" autoComplete="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="you@example.com"/></label>
           <label>Password<input type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} maxLength={128} required value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/></label>
-          <button className="primary-btn auth-submit" type="submit" disabled={authLoading}>{authLoading ? "Please wait…" : authMode === "register" ? "Create secure account" : "Sign in"} <ArrowUpRight size={16}/></button>
+          <button className="primary-btn auth-submit" type="submit" disabled={authLoading || !supabase}>{authLoading ? "Please wait…" : authMode === "register" ? "Create secure account" : "Sign in"} <ArrowUpRight size={16}/></button>
           <button className="auth-switch" type="button" onClick={() => { setAuthMode(authMode === "register" ? "login" : "register"); setError(""); }}>{authMode === "register" ? "Already registered? Sign in" : "New to Saeed AI Studio? Create an account"}</button>
-          <small>Passwords are protected with Argon2. Your project workspace is private to your account.</small>
+          <small>Authentication and account recovery are managed by Saeed Media Hub’s Supabase identity service. Your workspace is private to your account.</small>
         </form>
       </main>
     );
