@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
 import PublicLanding from "./PublicLanding";
 import {
   Aperture, AudioLines, Clapperboard, Film, FolderOpen, Image as ImageIcon, Chrome,
@@ -115,7 +116,8 @@ export default function Home() {
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
     let active = true;
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data }: { data: { session: Session | null } }) => {
+      const session = data.session;
       if (!active) return;
       if (!session) { setUser(null); setLoading(false); return; }
       if (active) {
@@ -123,7 +125,7 @@ export default function Home() {
         await loadProjects();
       }
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session: Session | null) => {
       if (!active || event === "INITIAL_SESSION") return;
       if (!session) {
         setUser(null); setProjects([]); setLoading(false);
