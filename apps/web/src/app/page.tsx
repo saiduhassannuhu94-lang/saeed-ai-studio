@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import PublicLanding from "./PublicLanding";
 import {
   Aperture, AudioLines, Clapperboard, Film, FolderOpen, Image as ImageIcon,
   LayoutDashboard, Menu, Mic2, Plus, Search, Settings2, Sparkles, WandSparkles,
@@ -45,6 +46,7 @@ function friendlyDate(value: string) {
 export default function Home() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [user, setUser] = useState<User | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -182,10 +184,15 @@ export default function Home() {
     }
   }
 
+  if (!user && !showAuth) {
+    return <PublicLanding onSignIn={() => setShowAuth(true)} />;
+  }
+
   if (!user) {
     return (
       <main className="auth-shell">
         <form className="auth-card" onSubmit={submitAuth}>
+          <button className="auth-back" type="button" onClick={() => { setShowAuth(false); setError(""); }}>← Back to Saeed AI Studio</button>
           <div className="brand auth-brand"><div className="brand-mark"><Aperture size={22}/></div><div><strong>SAEED</strong><span>AI STUDIO</span></div></div>
           <span className="eyebrow">YOUR PRIVATE CREATIVE WORKSPACE</span>
           <h1>{authMode === "register" ? "Create your account." : "Welcome back."}</h1>
