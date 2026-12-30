@@ -7,7 +7,7 @@ import {
   X, ArrowUpRight, Clock3, Video, ChevronDown, CheckCircle2, Pencil, Trash2
 } from "lucide-react";
 
-type Project = {
+type User = { id: string; email: string; created_at: string; };\n\ntype Project = {
   id: string;
   title: string;
   description: string | null;
@@ -40,7 +40,7 @@ function friendlyDate(value: string) {
 }
 
 export default function Home() {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);\n  const [user, setUser] = useState<User | null>(null);\n  const [authMode, setAuthMode] = useState<"login" | "register">("register");\n  const [authEmail, setAuthEmail] = useState("");\n  const [authPassword, setAuthPassword] = useState("");\n  const [authLoading, setAuthLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -160,7 +160,7 @@ export default function Home() {
       </aside>
 
       <section className="main-panel">
-        <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu/></button><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><span className="status-pill"><i/> Persistent workspace</span><button className="icon-btn" aria-label="Settings"><Settings2 size={18}/></button></div></header>
+        <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu/></button><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><span className="status-pill"><i/> {user.email}</span><button className="outline-btn" onClick={() => void signOut()}>Sign out</button></div></header>
         <div className="content" id="overview">
           <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> YOUR CREATIVE COMMAND CENTER</div><h1>Make something<br/><em>remarkable.</em></h1><p>Bring your ideas into the studio. Plan, create and shape your next production.</p><button className="primary-btn" onClick={openCreate}><Plus size={17}/> Start a project</button></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="hero-frame"><div className="frame-top"><span>SAEED / STUDIO 001</span><span>CREATIVE MODE</span></div><div className="frame-aperture"><Aperture size={86} strokeWidth={0.8}/></div><div className="frame-bottom"><span>IDEA → IMAGE → MOTION</span><span>∞</span></div></div><div className="float-chip"><span className="pulse"/> YOUR NEXT STORY STARTS HERE</div></div></section>
 
