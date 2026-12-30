@@ -81,4 +81,5 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     require_same_origin(request)
     revoke_session(db, request.cookies.get(SESSION_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, secure=cookie_options()["secure"], samesite=cookie_options()["samesite"])
+    response.status_code = status.HTTP_204_NO_CONTENT
     return response
