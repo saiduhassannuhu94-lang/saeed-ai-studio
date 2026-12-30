@@ -88,7 +88,7 @@ def update_project(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(
     project_id: UUID,
-    request,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
