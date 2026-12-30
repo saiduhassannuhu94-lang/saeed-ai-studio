@@ -61,7 +61,7 @@ def get_project(project_id: UUID, db: Session = Depends(get_db), user: User = De
 def update_project(
     project_id: UUID,
     payload: ProjectUpdate,
-    request,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
