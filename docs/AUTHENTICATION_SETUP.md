@@ -4,7 +4,7 @@
 
 Saeed Media Hub's Supabase project is the canonical identity provider for the Hub and Saeed AI Studio. The Studio web client uses `@supabase/ssr` with the PKCE flow. Its FastAPI API accepts a Supabase access token as a Bearer token and validates it against Supabase Auth before resolving the Studio workspace account.
 
-The Studio's existing local user UUID is retained. On first successful authentication, a verified Supabase email is linked to the matching local account, preserving any project rows already owned by that local user. A new local workspace account is created only when no matching account exists. Unclaimed projects remain unclaimed; do not attach them to the first user who signs in.
+The current M1.5 Studio workspace still stores project rows in its existing API PostgreSQL database. As a compatibility bridge, the Studio API validates Supabase access tokens and maps a verified Supabase identity to a local workspace account. The local user UUID is retained, so project rows already owned by that account keep their ownership. A new local workspace account is created only when no matching account exists. Unclaimed projects remain unclaimed; do not attach them to the first user who signs in.\n\nThis is an interim identity migration, not the final shared-data architecture. The platform target remains a dedicated AI Studio schema/data boundary inside the existing Saeed Media Hub Supabase project, with explicit RLS policies and private Storage. Do not connect the current SQLAlchemy models to the Hub's existing public business tables or deploy the Studio-local migration into the Hub database.
 
 ## Required environment
 
@@ -60,4 +60,4 @@ Do not apply this migration to the Saeed Media Hub business schema. The migratio
 - [ ] Sign-out revokes the Supabase session.
 - [ ] Production domains and redirect URLs are configured before release.
 
-Until the API is deployed and the Google provider is configured, the preview can demonstrate the public landing page and authentication UI, but it is not a fully operational authenticated workspace.
+Until the API is deployed and the Google provider is configured, the preview can demonstrate the public landing page and Supabase authentication UI, but the existing Studio project API is not yet connected. This interim mapping does not complete the final shared-Supabase data migration.
