@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import {
   Aperture, AudioLines, Clapperboard, Film, FolderOpen, Image as ImageIcon,
   LayoutDashboard, Menu, Mic2, Plus, Search, Settings2, Sparkles, WandSparkles,
   X, ArrowUpRight, Clock3, Video, ChevronDown, CheckCircle2, Pencil, Trash2
 } from "lucide-react";
+
+type User = { id: string; email: string; created_at: string; };
 
 type Project = {
   id: string;
@@ -41,6 +44,11 @@ function friendlyDate(value: string) {
 
 export default function Home() {
   const [projects, setProjects] = useState<Project[]>([]);
+  const [user, setUser] = useState<User | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register">("register");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -59,6 +67,7 @@ export default function Home() {
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`${API_BASE}${path}`, {
       ...init,
+      credentials: "include",
       headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     });
     if (!response.ok) {
@@ -89,8 +98,35 @@ export default function Home() {
   }
 
   useEffect(() => {
-    void loadProjects();
+    request<User>("/api/v1/auth/me")
+      .then(account => { setUser(account); return loadProjects(); })
+      .catch(() => { setUser(null); setLoading(false); });
   }, []);
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (authLoading) return;
+    setAuthLoading(true);
+    setError("");
+    try {
+      const account = await request<User>(`/api/v1/auth/${authMode}`, {
+        method: "POST",
+        body: JSON.stringify({ email: authEmail, password: authPassword }),
+      });
+      setUser(account);
+      setAuthPassword("");
+      await loadProjects();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Authentication failed.");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function signOut() {
+    try { await request<void>("/api/v1/auth/logout", { method: "POST" }); }
+    finally { setUser(null); setProjects([]); setNotice("Sign in to open your private workspace."); }
+  }
 
   function openCreate() {
     setActiveProjectId(null);
@@ -146,6 +182,25 @@ export default function Home() {
     }
   }
 
+  if (!user) {
+    return (
+      <main className="auth-shell">
+        <form className="auth-card" onSubmit={submitAuth}>
+          <div className="brand auth-brand"><div className="brand-mark"><Aperture size={22}/></div><div><strong>SAEED</strong><span>AI STUDIO</span></div></div>
+          <span className="eyebrow">YOUR PRIVATE CREATIVE WORKSPACE</span>
+          <h1>{authMode === "register" ? "Create your account." : "Welcome back."}</h1>
+          <p>{authMode === "register" ? "Register to save and protect your creative projects." : "Sign in to continue working on your projects."}</p>
+          {error && <div className="error-banner" role="alert">{error}</div>}
+          <label>Email address<input type="email" autoComplete="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="you@example.com"/></label>
+          <label>Password<input type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} maxLength={128} required value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/></label>
+          <button className="primary-btn auth-submit" type="submit" disabled={authLoading}>{authLoading ? "Please wait…" : authMode === "register" ? "Create secure account" : "Sign in"} <ArrowUpRight size={16}/></button>
+          <button className="auth-switch" type="button" onClick={() => { setAuthMode(authMode === "register" ? "login" : "register"); setError(""); }}>{authMode === "register" ? "Already registered? Sign in" : "New to Saeed AI Studio? Create an account"}</button>
+          <small>Passwords are protected with Argon2. Your project workspace is private to your account.</small>
+        </form>
+      </main>
+    );
+  }
+
   return (
     <main className="app-shell">
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
@@ -160,7 +215,7 @@ export default function Home() {
       </aside>
 
       <section className="main-panel">
-        <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu/></button><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><span className="status-pill"><i/> Persistent workspace</span><button className="icon-btn" aria-label="Settings"><Settings2 size={18}/></button></div></header>
+        <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu/></button><div className="crumb">Workspace <span>/</span> Overview</div><div className="top-actions"><span className="status-pill"><i/> {user.email}</span><button className="outline-btn" onClick={() => void signOut()}>Sign out</button></div></header>
         <div className="content" id="overview">
           <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> YOUR CREATIVE COMMAND CENTER</div><h1>Make something<br/><em>remarkable.</em></h1><p>Bring your ideas into the studio. Plan, create and shape your next production.</p><button className="primary-btn" onClick={openCreate}><Plus size={17}/> Start a project</button></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="hero-frame"><div className="frame-top"><span>SAEED / STUDIO 001</span><span>CREATIVE MODE</span></div><div className="frame-aperture"><Aperture size={86} strokeWidth={0.8}/></div><div className="frame-bottom"><span>IDEA → IMAGE → MOTION</span><span>∞</span></div></div><div className="float-chip"><span className="pulse"/> YOUR NEXT STORY STARTS HERE</div></div></section>
 
